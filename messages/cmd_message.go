@@ -73,8 +73,8 @@ func runDownload(sm *SessionManager, client *whatsmeow.Client, cmdName string, p
 		sm.uiHandler.PrintError(err)
 		return
 	}
-	if mode == modeShow && msg.MediaKind != MediaKindImage {
-		sm.uiHandler.PrintError(errors.New("show only works for image messages"))
+	if mode == modeShow && msg.MediaKind != MediaKindImage && msg.MediaKind != MediaKindSticker {
+		sm.uiHandler.PrintError(errors.New("show only works for image and sticker messages"))
 		return
 	}
 	if client == nil || !client.IsConnected() {

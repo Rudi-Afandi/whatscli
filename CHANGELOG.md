@@ -2,14 +2,21 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are git tags (`vX.Y.Z`).
 
-_Last updated: 2026-12-26T12:03:36+00:00 (clipboard image paste)_
+_Last updated: 2026-12-26T14:28:47+00:00 (inline cache auto-prune and /clear-cache)_
 
 ## [Unreleased]
 
 ### Added
+- Hybrid inline images and stickers directly inside the chat pane (no need to press `o`):
+  - Auto-detects native pixel-sharp terminal graphics (Kitty Graphics Protocol on Kitty, Ghostty and WezTerm; OSC 1337 Inline Images on iTerm2) with viewport clipping during scroll and automatic hiding behind overlays and drop-downs.
+  - Falls back universally to a built-in pure-Go 24-bit TrueColor Unicode half-block renderer (`▀` / `▄`) with transparent sticker compositing for Terminal.app, Alacritty, tmux, SSH and all other terminals.
+  - Decodes JPEG, PNG, GIF, static WebP and animated WebP stickers (first frame) via `golang.org/x/image/webp`.
+  - Background prefetching for recent images/stickers in the open chat (newest 15 messages, default cap 5, 250 ms chat-switch debounce, stored in a dedicated cache folder `inline_cache_path` rather than `Downloads`) plus immediate preview caching for sent images, configurable under `[general]` (`inline_media`, `inline_cache_path`, `inline_prefetch_limit`, `inline_image_width`, `inline_image_height`, `inline_sticker_height`).
+  - Automatic startup pruning of `inline_cache_path` (default max 7 days via `inline_cache_max_days` and max 100 MB via `inline_cache_max_mb`) plus `/clear-cache` to clear cached inline previews on demand; refuses to touch `download_path`, `preview_path`, home or symlinked directories.
 - Clipboard image paste: pressing `Ctrl+v` when the OS clipboard contains an image (screenshot, browser "Copy Image", or a copied image file from Finder/file managers) stages it on the input bar so you can add an optional caption and press `Enter` to send (`Esc` cancels). When the clipboard holds text, `Ctrl+v` pastes text as before.
 
 ### Changed
+- `/show` (`s`) now supports stickers in addition to images, and falls back to the built-in pure-Go renderer when `show_command` is unavailable or cannot decode the image format (such as WebP).
 - Chat messages now use a left/right conversation layout (contacts on the left, your own messages on the right, each capped at 70% of the pane width and automatically reflowed on terminal resize) with a shorter `DD/MM HH:MM` timestamp on a dedicated header line (`26/12 10:00 Farhan:`) above the message body. Consecutive messages from the same sender within the same minute are grouped under one header while keeping each message individually selectable.
 
 ## [1.6.6] - 2026-10-31

@@ -28,6 +28,7 @@ func (sm *SessionManager) setCurrentReceiver(id string) {
 	sm.mu.Unlock()
 	screen := sm.getMessages(id)
 	sm.uiHandler.NewScreen(screen)
+	sm.prefetchInlineMedia(id, screen)
 
 	// Auto-mark as read in background (like WhatsApp Web)
 	if hasUnread {
@@ -41,7 +42,9 @@ func (sm *SessionManager) setCurrentReceiver(id string) {
 // (ROADMAP row 10); otherwise errs and status are just printed.
 func (sm *SessionManager) showStatus(refreshChat, status string, errs ...error) {
 	if refreshChat != "" {
-		sm.uiHandler.NewScreenWithStatus(sm.getMessages(refreshChat), status, errs...)
+		msgs := sm.getMessages(refreshChat)
+		sm.uiHandler.NewScreenWithStatus(msgs, status, errs...)
+		sm.prefetchInlineMedia(refreshChat, msgs)
 		return
 	}
 	for _, err := range errs {

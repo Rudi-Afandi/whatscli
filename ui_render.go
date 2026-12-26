@@ -128,8 +128,17 @@ func lastNonEmptyMessage(msgs []messages.Message) *messages.Message {
 
 // get a string representation of all messages for chat
 func getMessagesString(msgs []messages.Message, paneWidth int) string {
+	text, _ := renderMessagesLayout(msgs, paneWidth)
+	return text
+}
+
+// renderMessagesLayout renders msgs into a tview-tagged string and returns the
+// exact line/column placement slots for any native-graphics inline media.
+func renderMessagesLayout(msgs []messages.Message, paneWidth int) (string, []mediaPlacementSlot) {
 	var out strings.Builder
+	var slots []mediaPlacementSlot
 	var prev *messages.Message
+	curLine := 0
 	for i := range msgs {
 		msg := &msgs[i]
 		if strings.TrimSpace(msg.Text) == "" {
@@ -138,12 +147,18 @@ func getMessagesString(msgs []messages.Message, paneWidth int) string {
 		grouped := sameMessageGroup(prev, msg)
 		if prev != nil && !grouped {
 			out.WriteByte('\n')
+			curLine++
 		}
-		out.WriteString(formatMessage(msg, paneWidth, !grouped))
+		formatted, slot, lineCount := formatMessageLayout(msg, paneWidth, !grouped, curLine)
+		out.WriteString(formatted)
 		out.WriteByte('\n')
+		if slot != nil {
+			slots = append(slots, *slot)
+		}
+		curLine += lineCount
 		prev = msg
 	}
-	return out.String()
+	return out.String(), slots
 }
 
 // getTextMessageString formats a single standalone message with its header.
@@ -157,13 +172,20 @@ func getTextMessageString(msg *messages.Message, paneWidth int) string {
 // sender line is omitted so consecutive messages from the same sender in the
 // same minute appear stacked under one header.
 func formatMessage(msg *messages.Message, paneWidth int, showHeader bool) string {
+	text, _, _ := formatMessageLayout(msg, paneWidth, showHeader, 0)
+	return text
+}
+
+// formatMessageLayout formats one message starting at 0-based line startLine
+// and returns the formatted string, an optional native-graphics placement slot,
+// and the number of lines emitted.
+func formatMessageLayout(msg *messages.Message, paneWidth int, showHeader bool, startLine int) (string, *mediaPlacementSlot, int) {
 	colorMe := config.Config.Colors.ChatMe
 	colorContact := config.Config.Colors.ChatContact
 	colorFwd := config.Config.Colors.ForwardedText
 
 	ts := time.Unix(int64(msg.Timestamp), 0).Format(messageTimeFormat)
 	usable, maxMsg := messageLayoutWidths(paneWidth)
-	lines := wrapMessageBody(msg.Text, maxMsg)
 
 	formatBodyLine := func(line string) string {
 		if msg.Forwarded && line != "" {
@@ -171,6 +193,21 @@ func formatMessage(msg *messages.Message, paneWidth int, showHeader bool) string
 		}
 		return line
 	}
+
+	var mediaEntry *inlineRenderEntry
+	if isInlineMediaMessage(msg) {
+		if proto := activeGraphicsProtocol(); proto != protoNone {
+			maxCols, maxRows := inlineMediaBounds(msg.MediaKind == messages.MediaKindSticker, maxMsg)
+			mediaEntry = getOrRenderInlineMedia(msg.LocalPath, maxCols, maxRows, proto,
+				config.Config.General.DownloadPath, config.Config.General.PreviewPath, config.Config.General.InlineCachePath)
+		}
+	}
+
+	if mediaEntry != nil {
+		return formatInlineMediaMessage(msg, mediaEntry, ts, usable, maxMsg, showHeader, startLine, colorMe, colorContact, formatBodyLine)
+	}
+
+	lines := wrapMessageBody(msg.Text, maxMsg)
 
 	if !msg.FromMe || usable <= 0 {
 		senderColor := colorContact
@@ -191,7 +228,8 @@ func formatMessage(msg *messages.Message, paneWidth int, showHeader bool) string
 			out.WriteString(formatBodyLine(line))
 		}
 		out.WriteString(`[""]`)
-		return out.String()
+		s := out.String()
+		return s, nil, strings.Count(s, "\n") + 1
 	}
 
 	// Outgoing message: header flush right, body left-aligned inside a
@@ -229,7 +267,122 @@ func formatMessage(msg *messages.Message, paneWidth int, showHeader bool) string
 		out.WriteString(padStr)
 		out.WriteString(`["` + msg.Id + `"]` + formatBodyLine(line) + `[""]`)
 	}
-	return out.String()
+	s := out.String()
+	return s, nil, strings.Count(s, "\n") + 1
+}
+
+// formatInlineMediaMessage renders an image or sticker inline (half-block rows
+// or reserved native-graphics cells) followed by its caption or a dim tag line.
+func formatInlineMediaMessage(
+	msg *messages.Message,
+	entry *inlineRenderEntry,
+	ts string,
+	usable, maxMsg int,
+	showHeader bool,
+	startLine int,
+	colorMe, colorContact string,
+	formatBodyLine func(string) string,
+) (string, *mediaPlacementSlot, int) {
+	caption, dimLabel := splitInlineMediaCaption(msg)
+	var tailLines []string
+	if caption != "" {
+		for _, l := range wrapMessageBody(caption, maxMsg) {
+			tailLines = append(tailLines, formatBodyLine(l))
+		}
+	} else if dimLabel != "" {
+		tailLines = []string{"[::d]" + tview.Escape(dimLabel) + "[::-]"}
+	}
+
+	mediaLineStart := startLine
+	if showHeader {
+		mediaLineStart = startLine + 1
+	}
+
+	var slot *mediaPlacementSlot
+	buildSlot := func(colOffset int) *mediaPlacementSlot {
+		if len(entry.pngData) == 0 {
+			return nil
+		}
+		return &mediaPlacementSlot{
+			msgID:     msg.Id,
+			lineStart: mediaLineStart,
+			colOffset: colOffset,
+			cols:      entry.cols,
+			rows:      entry.rows,
+			entry:     entry,
+		}
+	}
+
+	if !msg.FromMe || usable <= 0 {
+		senderColor := colorContact
+		sender := tview.Escape(msg.ContactShort)
+		if msg.FromMe {
+			senderColor = colorMe
+			sender = "Me"
+		}
+		var out strings.Builder
+		out.WriteString(`["` + msg.Id + `"]`)
+		if showHeader {
+			out.WriteString("[-::d]" + ts + " [" + senderColor + "::b]" + sender + ":[-::-]")
+		}
+		for i, line := range entry.lines {
+			if showHeader || i > 0 {
+				out.WriteByte('\n')
+			}
+			out.WriteString(line)
+		}
+		for _, line := range tailLines {
+			out.WriteByte('\n')
+			out.WriteString(line)
+		}
+		out.WriteString(`[""]`)
+		s := out.String()
+		if usable > 0 {
+			slot = buildSlot(0)
+		}
+		return s, slot, strings.Count(s, "\n") + 1
+	}
+
+	blockW := entry.cols
+	for _, line := range tailLines {
+		if w := tview.TaggedStringWidth(line); w > blockW {
+			blockW = w
+		}
+	}
+	bodyPad := usable - blockW
+	if bodyPad < 0 {
+		bodyPad = 0
+	}
+	padStr := strings.Repeat(" ", bodyPad)
+
+	var out strings.Builder
+	if showHeader {
+		header := "[-::d]" + ts + " [" + colorMe + "::b]Me:[-::-]"
+		headerPad := usable - tview.TaggedStringWidth(header)
+		if headerPad < 0 {
+			headerPad = 0
+		}
+		out.WriteString(strings.Repeat(" ", headerPad))
+		out.WriteString(`["` + msg.Id + `"]` + header + `[""]`)
+	}
+	for i, line := range entry.lines {
+		if showHeader || i > 0 {
+			out.WriteByte('\n')
+		}
+		out.WriteString(padStr)
+		out.WriteString(`["` + msg.Id + `"]` + line + `[""]`)
+	}
+	for _, line := range tailLines {
+		out.WriteByte('\n')
+		if line == "" {
+			continue
+		}
+		out.WriteString(padStr)
+		out.WriteString(`["` + msg.Id + `"]` + line + `[""]`)
+	}
+	s := out.String()
+	slot = buildSlot(bodyPad)
+	return s, slot, strings.Count(s, "\n") + 1
 }
 
 // formatRelativeTime formats a Unix timestamp into a WhatsApp Web–style

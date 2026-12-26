@@ -50,10 +50,16 @@ type SessionManager struct {
 	rootCtx    context.Context
 	rootCancel context.CancelFunc
 
+	// Inline media prefetch state (guarded by sm.mu).
+	inlineInFlight map[string]bool
+	inlineFailed   map[string]bool
+	inlineSem      chan struct{}
+
 	// Test seams; nil in production. Set before use, never mutated afterwards.
-	lidMapperOverride    lidMapper        // replaces client.Store.LIDs
-	groupInfoOverride    groupInfoFetcher // replaces client.GetGroupInfo
-	contactNamesOverride contactNames     // replaces client.Store.Contacts
+	lidMapperOverride        lidMapper        // replaces client.Store.LIDs
+	groupInfoOverride        groupInfoFetcher // replaces client.GetGroupInfo
+	contactNamesOverride     contactNames     // replaces client.Store.Contacts
+	inlineDownloaderOverride mediaDownloader  // replaces client for inline prefetch tests
 }
 
 // initialize the SessionManager
@@ -91,8 +97,10 @@ func (sm *SessionManager) Init(handler UiMessageHandler) error {
 	sm.TextChannel = make(chan *waProto.Message, 10)
 	sm.eventHandler = &eventHandler{sm: sm}
 
-	// Remove temp files left by downloads cut short by quitting (row 11).
-	sweepDownloadFolders(config.Config.General.DownloadPath, config.Config.General.PreviewPath)
+	// Remove temp files left by downloads cut short by quitting (row 11)
+	// and prune stale/oversized inline media cache entries.
+	sweepDownloadFolders(config.Config.General.DownloadPath, config.Config.General.PreviewPath, config.Config.General.InlineCachePath)
+	pruneConfiguredInlineCache()
 	return nil
 }
 

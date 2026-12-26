@@ -23,7 +23,7 @@ func (u UiHandler) NewMessage(msg messages.Message) {
 		}
 		prev := lastNonEmptyMessage(ctx.CurRegions)
 		ctx.CurRegions = append(ctx.CurRegions, msg)
-		if !showingChat {
+		if !showingChat || (isInlineMediaMessage(&msg) && activeGraphicsProtocol() != protoNone) {
 			renderScreen(ctx.CurRegions)
 			ctx.TextView.ScrollToEnd()
 			return
@@ -67,18 +67,42 @@ var (
 
 // renderScreen replaces the message pane with msgs. UI goroutine only. A
 // newly opened chat starts at its latest message; a redraw of the same chat
-// keeps the user's scroll position.
+// keeps the user's scroll position (staying pinned to the bottom when already
+// at the bottom, and keeping any active message highlight).
 func renderScreen(msgs []messages.Message) {
+	sameChat := ctx.CurrentReceiver.Id == renderedChat && showingChat
+	var prevOff int
+	var prevAtBottom bool
+	var prevHighlights []string
+	if sameChat {
+		_, _, _, h := ctx.TextView.GetInnerRect()
+		prevOff, _ = ctx.TextView.GetScrollOffset()
+		total := ctx.TextView.GetWrappedLineCount()
+		prevAtBottom = total <= h || prevOff >= total-h-1
+		prevHighlights = ctx.TextView.GetHighlights()
+	}
+
 	ctx.TextView.Clear()
 	w := chatViewWidth()
 	renderedChatWidth = w
-	screen := getMessagesString(msgs, w)
+	screen, slots := renderMessagesLayout(msgs, w)
+	renderedMediaSlots = slots
+	inlineGraphics.markDirty()
 	ctx.TextView.SetText(screen)
 	ctx.CurRegions = msgs
 	showingChat = screen != ""
 	if ctx.CurrentReceiver.Id != renderedChat {
 		renderedChat = ctx.CurrentReceiver.Id
 		ctx.TextView.ScrollToEnd()
+	} else if sameChat && showingChat {
+		if len(prevHighlights) > 0 {
+			ctx.TextView.Highlight(prevHighlights...)
+			ctx.TextView.ScrollToHighlight()
+		} else if prevAtBottom {
+			ctx.TextView.ScrollToEnd()
+		} else {
+			ctx.TextView.ScrollTo(prevOff, 0)
+		}
 	}
 	if screen == "" {
 		if ctx.CurrentReceiver.Id == "" {
@@ -182,18 +206,37 @@ func (u UiHandler) PrintText(msg string) {
 func (u UiHandler) PrintQR(qr string) {
 	go ctx.App.QueueUpdateDraw(func() {
 		showingChat = false
+		renderedMediaSlots = nil
+		inlineGraphics.markDirty()
 		fmt.Fprint(tview.ANSIWriter(ctx.TextView), qr+"\n")
 	})
 }
 
-// PrintFile renders an image with show_command. The viewer runs in its own
-// goroutine under a timeout; only writing its output is queued on the UI
-// goroutine, so a slow viewer never freezes input or redraws (ROADMAP row 6).
+// PrintFile renders an image or sticker with show_command, falling back to the
+// built-in pure-Go TrueColor half-block renderer when the external viewer is
+// unavailable or cannot decode the format (for example WebP stickers with jp2a).
+// The viewer runs in its own goroutine under a timeout; only writing its output
+// is queued on the UI goroutine, so a slow viewer never freezes input or redraws
+// (ROADMAP row 6).
 func (u UiHandler) PrintFile(path string) {
 	general := config.Config.General
 	go func() {
 		out, err := renderImage(general.ShowCommand, path, imageViewerTimeout,
-			general.DownloadPath, general.PreviewPath)
+			general.DownloadPath, general.PreviewPath, general.InlineCachePath)
+		if err != nil {
+			if img, decErr := decodeInlineImageFile(path, general.DownloadPath, general.PreviewPath, general.InlineCachePath); decErr == nil {
+				bgR, bgG, bgB := configuredBackgroundRGB()
+				ctx.App.QueueUpdateDraw(func() {
+					_, maxMsg := messageLayoutWidths(chatViewWidth())
+					maxCols, maxRows := inlineMediaBounds(false, maxMsg)
+					b := img.Bounds()
+					cols, rows := calcInlineCellSize(b.Dx(), b.Dy(), maxCols, maxRows)
+					lines := renderHalfBlockLines(img, cols, rows, bgR, bgG, bgB)
+					PrintText(strings.Join(lines, "\n"))
+				})
+				return
+			}
+		}
 		ctx.App.QueueUpdateDraw(func() {
 			if err != nil {
 				PrintError(err)
@@ -228,6 +271,8 @@ func (u UiHandler) ShowColorList() {
 func (u UiHandler) Clear() {
 	go ctx.App.QueueUpdateDraw(func() {
 		showingChat = false
+		renderedMediaSlots = nil
+		inlineGraphics.markDirty()
 		ctx.TextView.Clear()
 		PrintHelp()
 	})
@@ -238,6 +283,8 @@ func (u UiHandler) Clear() {
 func (u UiHandler) ReplaceText(txt string) {
 	go ctx.App.QueueUpdateDraw(func() {
 		showingChat = false
+		renderedMediaSlots = nil
+		inlineGraphics.markDirty()
 		ctx.TextView.Clear()
 		PrintHelp()
 		PrintText(txt)
@@ -270,6 +317,8 @@ func (u UiHandler) UpdateQR(qr string, attempt int, timeout int) {
 
 	go ctx.App.QueueUpdateDraw(func() {
 		showingChat = false
+		renderedMediaSlots = nil
+		inlineGraphics.markDirty()
 		// 1. Clear Screen
 		ctx.TextView.Clear()
 

@@ -14,6 +14,33 @@ func TestDefaults_CmdPrefix(t *testing.T) {
 	}
 }
 
+func TestDefaults_InlineMedia(t *testing.T) {
+	if Config.General.InlineMedia != "auto" {
+		t.Errorf("expected default InlineMedia 'auto', got %q", Config.General.InlineMedia)
+	}
+	if Config.General.InlineImageWidth != 36 {
+		t.Errorf("expected default InlineImageWidth 36, got %d", Config.General.InlineImageWidth)
+	}
+	if Config.General.InlineImageHeight != 14 {
+		t.Errorf("expected default InlineImageHeight 14, got %d", Config.General.InlineImageHeight)
+	}
+	if Config.General.InlineStickerHeight != 8 {
+		t.Errorf("expected default InlineStickerHeight 8, got %d", Config.General.InlineStickerHeight)
+	}
+	if Config.General.InlinePrefetchLimit != 5 {
+		t.Errorf("expected default InlinePrefetchLimit 5, got %d", Config.General.InlinePrefetchLimit)
+	}
+	if Config.General.InlineCachePath == "" || Config.General.InlineCachePath == Config.General.DownloadPath {
+		t.Errorf("expected dedicated InlineCachePath separate from DownloadPath, got %q", Config.General.InlineCachePath)
+	}
+	if Config.General.InlineCacheMaxMB != 100 {
+		t.Errorf("expected default InlineCacheMaxMB 100, got %d", Config.General.InlineCacheMaxMB)
+	}
+	if Config.General.InlineCacheMaxDays != 7 {
+		t.Errorf("expected default InlineCacheMaxDays 7, got %d", Config.General.InlineCacheMaxDays)
+	}
+}
+
 func TestDefaults_DownloadPath(t *testing.T) {
 	if !strings.HasSuffix(Config.General.DownloadPath, "Downloads") {
 		t.Errorf("expected DownloadPath to end with 'Downloads', got %q", Config.General.DownloadPath)

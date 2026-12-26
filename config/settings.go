@@ -5,6 +5,7 @@ package config
 import (
 	"os"
 	"os/user"
+	"path/filepath"
 
 	"github.com/adrg/xdg"
 	"gopkg.in/ini.v1"
@@ -23,8 +24,16 @@ type IniFile struct {
 type General struct {
 	DownloadPath        string
 	PreviewPath         string
+	InlineCachePath     string // separate cache folder for auto-fetched inline previews
 	CmdPrefix           string
 	ShowCommand         string
+	InlineMedia         string // "auto", "kitty", "iterm2", "halfblock", "off"
+	InlineImageWidth    int    // max width in terminal columns for inline images/stickers
+	InlineImageHeight   int    // max height in terminal rows for inline images
+	InlineStickerHeight int    // max height in terminal rows for inline stickers
+	InlinePrefetchLimit int    // max recent images/stickers auto-fetched per opened chat
+	InlineCacheMaxMB    int    // max total size (MB) of inline_cache_path before pruning at startup
+	InlineCacheMaxDays  int    // max age (days) of cached inline files before pruning at startup
 	EnableNotifications bool
 	UseTerminalBell     bool
 	NotificationTimeout int64
@@ -77,8 +86,16 @@ var Config = IniFile{
 	&General{
 		DownloadPath:        GetHomeDir() + "Downloads",
 		PreviewPath:         GetHomeDir() + "Downloads",
+		InlineCachePath:     filepath.Join(xdg.CacheHome, "whatscli", "inline"),
 		CmdPrefix:           "/",
 		ShowCommand:         "jp2a --color",
+		InlineMedia:         "auto",
+		InlineImageWidth:    36,
+		InlineImageHeight:   14,
+		InlineStickerHeight: 8,
+		InlinePrefetchLimit: 5,
+		InlineCacheMaxMB:    100,
+		InlineCacheMaxDays:  7,
 		EnableNotifications: false,
 		UseTerminalBell:     false,
 		NotificationTimeout: 60,

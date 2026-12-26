@@ -21,12 +21,13 @@ var commandRegistry map[string]commandHandler
 func init() {
 	commandRegistry = map[string]commandHandler{
 		// Basic commands (cmd_basic.go)
-		"help":      cmdHelp,
-		"quit":      cmdQuit,
-		"colorlist": cmdColorList,
-		"more":      cmdMore,
-		"info":      cmdInfo,
-		"read":      cmdRead,
+		"help":        cmdHelp,
+		"quit":        cmdQuit,
+		"colorlist":   cmdColorList,
+		"clear-cache": cmdClearCache,
+		"more":        cmdMore,
+		"info":        cmdInfo,
+		"read":        cmdRead,
 
 		// Connection commands (cmd_connection.go)
 		"login":      cmdLogin,

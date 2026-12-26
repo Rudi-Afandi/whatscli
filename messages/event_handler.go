@@ -225,7 +225,9 @@ func (eh *eventHandler) processIncomingMessage(evt *events.Message, text, previe
 		isCurrent := chatJID == eh.sm.currentReceiver
 		eh.sm.mu.RUnlock()
 		if isCurrent {
-			eh.sm.uiHandler.NewScreen(eh.sm.getMessages(chatJID))
+			msgs := eh.sm.getMessages(chatJID)
+			eh.sm.uiHandler.NewScreen(msgs)
+			eh.sm.prefetchInlineMedia(chatJID, msgs)
 		}
 		return
 	}
@@ -281,6 +283,7 @@ func (eh *eventHandler) processIncomingMessage(evt *events.Message, text, previe
 		shown := []Message{msg}
 		eh.sm.labelSenders(shown)
 		eh.sm.uiHandler.NewMessage(shown[0])
+		eh.sm.prefetchInlineMedia(chatJID, shown)
 	} else if !evt.Info.IsFromMe {
 		if timestamp > uint64(time.Now().Unix()-30) {
 			senderName := eh.sm.senderLabel(evt.Info.Sender.String(), eh.getContactShort(evt.Info.Sender))

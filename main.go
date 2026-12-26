@@ -132,6 +132,9 @@ func main() {
 
 	pages = tview.NewPages().AddPage("main", gridLayout, true, true)
 	ctx.App.SetRoot(pages, true)
+	if rawScreen, err := tcell.NewScreen(); err == nil {
+		ctx.App.SetScreen(newGraphicsScreen(rawScreen, &inlineGraphics))
+	}
 	ctx.App.EnableMouse(true)
 	ctx.App.SetAfterDrawFunc(afterDraw)
 	ctx.App.SetMouseCapture(scrollBarMouse)

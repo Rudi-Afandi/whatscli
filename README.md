@@ -18,7 +18,7 @@
   Read and send WhatsApp messages from a terminal, with no browser. Connects as a linked device through <a href="https://github.com/tulir/whatsmeow">whatsmeow</a> and draws its interface with <a href="https://github.com/rivo/tview">tview</a>.
 </p>
 
-_Last updated: 2026-12-26T12:03:36+00:00 (clipboard image paste, left/right chat layout)_
+_Last updated: 2026-12-26T14:28:47+00:00 (inline cache auto-prune and /clear-cache)_
 
 ---
 
@@ -67,7 +67,7 @@ WhatsCLI links to your WhatsApp account the same way WhatsApp Web does (QR scan,
 | Category | Capabilities |
 |---|---|
 | Messaging | Send text, images, video, audio and documents. Receive text, images, video, audio, documents, stickers, contacts, locations and reactions (shown as message content) |
-| Media | Download (`d`), download and open (`o`), show images in the terminal (`s`), open the first link (`u`). Media you send is stored and can be downloaded again. A repeat download reuses the file saved before; temp files left by a download cut short by quitting are removed at the next start |
+| Media | Inline images and stickers in the chat (auto-detects Kitty/Ghostty/WezTerm or iTerm2 native graphics, falls back to built-in TrueColor half-blocks in every terminal), plus download (`d`), download and open (`o`), show in terminal (`s`), open the first link (`u`). Media you send is stored and can be downloaded again. A repeat download reuses the file saved before; temp files left by a download cut short by quitting are removed at the next start |
 | Safety on media | Only images, video, audio, PDF and plain text are opened automatically; other types are saved and the path is printed. Sender file names are sanitised and confined to the download folder |
 | Delete for everyone | `r` or `/revoke` on your own messages; deletions from your phone, a contact or a group admin update the local copy (checked, see [Security](#security)) |
 | Delete for me | "Delete for me" done on your phone while WhatsCLI is linked removes the message here too and updates the chat preview |
@@ -198,7 +198,15 @@ INI file, created with defaults on first run: `~/.config/whatscli/whatscli.confi
 | `download_path` | `~/Downloads` | Where `d` saves attachments |
 | `preview_path` | `~/Downloads` | Where `o` and `s` save files before opening or showing them |
 | `cmd_prefix` | `/` | Prefix for slash commands |
-| `show_command` | `jp2a --color` | Command that renders an image in the terminal |
+| `show_command` | `jp2a --color` | Command that renders an image in the terminal (`s`; falls back to the built-in renderer when unavailable) |
+| `inline_cache_path` | `<XDG_CACHE>/whatscli/inline` | Dedicated cache folder for auto-fetched inline previews (keeps `Downloads` clean) |
+| `inline_media` | `auto` | Inline images and stickers mode: `auto` (Kitty/Ghostty/WezTerm or iTerm2 native graphics, else TrueColor half-blocks), `kitty`, `iterm2`, `halfblock`, or `off` |
+| `inline_image_width` | `36` | Maximum width in terminal columns for inline images |
+| `inline_image_height` | `14` | Maximum height in terminal rows for inline images |
+| `inline_sticker_height` | `8` | Maximum height in terminal rows for inline stickers |
+| `inline_prefetch_limit` | `5` | Maximum recent images/stickers (within the newest 15 messages) auto-fetched per opened chat (`0` disables auto-fetch) |
+| `inline_cache_max_mb` | `100` | Maximum total size in MB for `inline_cache_path` before oldest files are pruned on startup (`0` disables size limit) |
+| `inline_cache_max_days` | `7` | Maximum age in days for cached inline previews before pruning on startup (`0` disables age limit) |
 | `enable_notifications` | `false` | Desktop notifications |
 | `use_terminal_bell` | `false` | Ring the bell instead |
 | `notification_timeout` | `60` | Seconds between repeated notifications |
@@ -228,7 +236,7 @@ INI file, created with defaults on first run: `~/.config/whatscli/whatscli.confi
 | `pasteuser` | `Ctrl+v` | Paste user ID |
 | `message_download` | `d` | Download |
 | `message_open` | `o` | Download and open |
-| `message_show` | `s` | Show image |
+| `message_show` | `s` | Show image or sticker |
 | `message_url` | `u` | Open link |
 | `message_info` | `i` | Chat info (the open chat or group) |
 | `message_revoke` | `r` | Delete for everyone (own messages) |
@@ -317,10 +325,17 @@ You can also press `Ctrl+v` when your clipboard contains an image (screenshot, "
 /backlog   ask the phone for older messages of this chat (about 5 s wait, refreshes when they arrive)
 ```
 
-### Images in the terminal
+### Images and stickers in the terminal
+
+Images and stickers from the newest messages render inline in the open chat automatically (cached in `inline_cache_path` so your Downloads folder stays clean; older media stays on-demand via `s` or `o`). In `auto` mode, WhatsCLI uses Kitty Graphics Protocol on Kitty, Ghostty and WezTerm, iTerm2 Inline Images on iTerm2, and a built-in pure-Go TrueColor half-block renderer everywhere else (including Terminal.app, tmux and SSH). Press `o` on a highlighted message at any time to open the full-resolution file in your OS viewer.
 
 ```ini
 # whatscli.config [general]
+inline_media = auto        # auto, kitty, iterm2, halfblock, or off
+inline_prefetch_limit = 5  # max recent images/stickers auto-fetched per chat
+inline_image_width = 36
+inline_image_height = 14
+inline_sticker_height = 8
 show_command = jp2a --color
 ```
 
@@ -341,6 +356,7 @@ Commands use the configurable prefix (default `/`). The `<msg-id>` commands are 
 | `/reset` | Delete the WhatsApp session database and the local message database |
 | `/quit` | Exit |
 | `/colorlist` | Show colour names |
+| `/clear-cache` | Delete cached inline image and sticker previews from `inline_cache_path` |
 
 **Table CR2: Chats and messages**
 
@@ -354,7 +370,7 @@ Commands use the configurable prefix (default `/`). The `<msg-id>` commands are 
 | `/info` | Show chat or group info |
 | `/download <msg-id>` | Save an attachment to `download_path` |
 | `/open <msg-id>` | Save to `preview_path` and open (allowlisted types only) |
-| `/show <msg-id>` | Save and render an image |
+| `/show <msg-id>` | Save and render an image or sticker |
 | `/url <msg-id>` | Open the first http or https link |
 | `/revoke <msg-id>` | Delete your own message for everyone |
 | `/search <keyword>` | Search messages |
@@ -410,7 +426,7 @@ Configurable under `[keymap]`.
 |---|---|
 | `d` | Download |
 | `o` | Download and open |
-| `s` | Show image |
+| `s` | Show image or sticker |
 | `u` | Open link |
 | `i` | Chat info |
 | `r` | Revoke (own messages) |

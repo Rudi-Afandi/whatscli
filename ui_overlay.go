@@ -63,7 +63,7 @@ func helpText(km *config.Keymap, prefix string) string {
 	for _, l := range [][2]string{
 		{km.MessageDownload, "Download the attachment"},
 		{km.MessageOpen, "Download and open it"},
-		{km.MessageShow, "Show an image in the terminal"},
+		{km.MessageShow, "Show an image or sticker in the terminal"},
 		{km.MessageUrl, "Open the first link"},
 		{km.MessageRevoke, "Delete your own message for everyone"},
 		{km.MessageInfo, "Chat info"},

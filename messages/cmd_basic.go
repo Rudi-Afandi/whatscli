@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/PalWorks/whatscli/config"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/types"
 )
@@ -181,4 +182,23 @@ func cmdQuit(sm *SessionManager, client *whatsmeow.Client, cmdName string, param
 // cmdColorList shows available colors.
 func cmdColorList(sm *SessionManager, client *whatsmeow.Client, cmdName string, params []string) {
 	sm.uiHandler.ShowColorList()
+}
+
+// cmdClearCache removes cached inline image and sticker previews from
+// InlineCachePath while refusing to touch Downloads, PreviewPath, or home.
+func cmdClearCache(sm *SessionManager, client *whatsmeow.Client, cmdName string, params []string) {
+	g := config.Config.General
+	removed, freed, err := clearInlineCache(g.InlineCachePath, g.DownloadPath, g.PreviewPath, config.GetHomeDir())
+	if err != nil {
+		sm.uiHandler.PrintError(err)
+		return
+	}
+	sm.mu.Lock()
+	sm.inlineFailed = nil
+	sm.mu.Unlock()
+	if removed == 0 {
+		sm.uiHandler.PrintText("Inline cache is already empty.")
+		return
+	}
+	sm.uiHandler.PrintText(fmt.Sprintf("Cleared %d cached inline file(s) (%s).", removed, formatByteSize(freed)))
 }

@@ -130,7 +130,7 @@ func cmdMedia(sm *SessionManager, client *whatsmeow.Client, cmdName string, para
 				sm.uiHandler.PrintError(fmt.Errorf("failed to send media: %v", err))
 			} else {
 				sm.uiHandler.PrintText("Media sent: " + resp.ID)
-				sm.storeSentMedia(client, receiver, resp.ID, resp.Timestamp, msg)
+				sm.storeSentMedia(client, receiver, resp.ID, resp.Timestamp, msg, data)
 			}
 		}
 	} else {
@@ -199,7 +199,7 @@ func (sm *SessionManager) SendImageData(chatID string, data []byte, mimeType, ca
 			sm.uiHandler.PrintError(fmt.Errorf("failed to send image: %w", err))
 			return
 		}
-		sm.storeSentMedia(client, chatID, resp.ID, resp.Timestamp, msg)
+		sm.storeSentMedia(client, chatID, resp.ID, resp.Timestamp, msg, payload)
 	}()
 }
 
@@ -222,7 +222,7 @@ func detectMIME(path string, data []byte) string {
 
 // storeSentMedia persists an outgoing media message (including download
 // metadata) and shows it in the open chat, mirroring sendText.
-func (sm *SessionManager) storeSentMedia(client *whatsmeow.Client, chatID string, id types.MessageID, ts time.Time, waMsg *waProto.Message) {
+func (sm *SessionManager) storeSentMedia(client *whatsmeow.Client, chatID string, id types.MessageID, ts time.Time, waMsg *waProto.Message, rawData []byte) {
 	text, _ := extractMessageContent(waMsg)
 	if ts.IsZero() {
 		ts = time.Now()
@@ -244,9 +244,15 @@ func (sm *SessionManager) storeSentMedia(client *whatsmeow.Client, chatID string
 	if err := attachMediaInfo(&newMsg, waMsg); err != nil {
 		sm.uiHandler.PrintError(fmt.Errorf("sent media %s: %w", id, err))
 	}
+	if p := saveInlinePreviewCopy(newMsg, rawData); p != "" {
+		newMsg.LocalPath = p
+	}
 	if _, err := sm.db.AddMessage(newMsg); err != nil {
 		sm.uiHandler.PrintError(fmt.Errorf("failed to save sent media: %w", err))
 		return
+	}
+	if newMsg.LocalPath != "" {
+		_, _ = sm.db.SetLocalPath(newMsg.ChatId, newMsg.Id, newMsg.LocalPath)
 	}
 	sm.mu.RLock()
 	isCurrent := sm.currentReceiver == chatID
