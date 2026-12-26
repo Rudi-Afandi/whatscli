@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -96,12 +97,34 @@ func handleCopyUser(ev *tcell.EventKey) *tcell.EventKey {
 }
 
 func handlePasteUser(ev *tcell.EventKey) *tcell.EventKey {
-	text, err := safeReadClipboard()
-	if err != nil {
-		PrintError(err)
-		return nil
-	}
-	ctx.TextInput.SetText(ctx.TextInput.GetText() + " " + text)
+	go func() {
+		img, err := readClipboardImageFn()
+		if err == nil && len(img.Data) > 0 {
+			ctx.App.QueueUpdateDraw(func() {
+				stageClipboardImage(img)
+			})
+			return
+		}
+		if err != nil && !errors.Is(err, errNoClipboardImage) {
+			ctx.App.QueueUpdateDraw(func() {
+				PrintError(err)
+			})
+			return
+		}
+		text, textErr := safeReadClipboardFn()
+		ctx.App.QueueUpdateDraw(func() {
+			if textErr != nil {
+				PrintError(textErr)
+				return
+			}
+			cur := ctx.TextInput.GetText()
+			if cur == "" {
+				ctx.TextInput.SetText(text)
+			} else {
+				ctx.TextInput.SetText(cur + " " + text)
+			}
+		})
+	}()
 	return nil
 }
 
@@ -419,6 +442,19 @@ func LoadShortcuts() {
 func EnterCommand(key tcell.Key) {
 	if key == tcell.KeyEnter {
 		cmd := ctx.TextInput.GetText()
+		if len(ctx.PendingImage) > 0 && !strings.HasPrefix(cmd, config.Config.General.CmdPrefix) {
+			if ctx.CurrentReceiver.Id == "" {
+				PrintText("no receiver")
+				return
+			}
+			imgData := ctx.PendingImage
+			imgMIME := ctx.PendingImageMIME
+			receiver := ctx.CurrentReceiver.Id
+			clearPendingImage()
+			ctx.TextInput.SetText("")
+			sendImageDataFn(receiver, imgData, imgMIME, cmd)
+			return
+		}
 		if len(cmd) == 0 {
 			return
 		}
@@ -452,6 +488,7 @@ func EnterCommand(key tcell.Key) {
 		}
 		ctx.TextInput.SetText("")
 	} else if key == tcell.KeyEsc {
+		clearPendingImage()
 		ctx.TextInput.SetText("")
 	}
 }

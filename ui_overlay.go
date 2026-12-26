@@ -67,7 +67,7 @@ func helpText(km *config.Keymap, prefix string) string {
 		{km.MessageUrl, "Open the first link"},
 		{km.MessageRevoke, "Delete your own message for everyone"},
 		{km.MessageInfo, "Chat info"},
-		{km.Copyuser + " / " + km.Pasteuser, "Copy or paste the sender's ID"},
+		{km.Copyuser + " / " + km.Pasteuser, "Copy sender ID; paste text or clipboard image"},
 	} {
 		b.WriteString(keyLine(l[0], l[1]) + "\n")
 	}

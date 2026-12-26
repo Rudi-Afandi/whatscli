@@ -18,7 +18,7 @@
   Read and send WhatsApp messages from a terminal, with no browser. Connects as a linked device through <a href="https://github.com/tulir/whatsmeow">whatsmeow</a> and draws its interface with <a href="https://github.com/rivo/tview">tview</a>.
 </p>
 
-_Last updated: 2026-10-31T18:03:42+00:00 (Ctrl+g help key, edited messages)_
+_Last updated: 2026-12-26T12:03:36+00:00 (clipboard image paste, left/right chat layout)_
 
 ---
 
@@ -307,6 +307,8 @@ If a different file already has the same name, the new one is saved as `name_<me
 /sendaudio /path/to/voice.ogg
 /upload /path/to/document.pdf
 ```
+
+You can also press `Ctrl+v` when your clipboard contains an image (screenshot, "Copy Image", or a copied image file). A badge appears on the input line so you can type an optional caption and press `Enter` to send, or `Esc` to cancel.
 
 ### Older messages
 

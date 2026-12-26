@@ -133,7 +133,7 @@ func main() {
 	pages = tview.NewPages().AddPage("main", gridLayout, true, true)
 	ctx.App.SetRoot(pages, true)
 	ctx.App.EnableMouse(true)
-	ctx.App.SetAfterDrawFunc(drawScrollBars)
+	ctx.App.SetAfterDrawFunc(afterDraw)
 	ctx.App.SetMouseCapture(scrollBarMouse)
 	ctx.App.SetFocus(ctx.TextInput)
 	if err := ctx.SessionManager.StartManager(); err != nil {

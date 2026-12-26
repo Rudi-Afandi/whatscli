@@ -3,6 +3,7 @@
 package messages
 
 import (
+	"strings"
 	"testing"
 
 	"go.mau.fi/whatsmeow"
@@ -69,4 +70,56 @@ func TestCmdMedia_NilClient(t *testing.T) {
 
 	// Should not panic with nil client — it silently returns because client == nil
 	cmdMedia(sm, nil, "sendimage", []string{"/tmp/nonexistent.jpg"})
+}
+
+func TestSendImageData_Validation(t *testing.T) {
+	tests := []struct {
+		name      string
+		chatID    string
+		data      []byte
+		mimeType  string
+		wantError string
+	}{
+		{
+			name:      "empty image data",
+			chatID:    "628123@s.whatsapp.net",
+			data:      nil,
+			mimeType:  "image/png",
+			wantError: "clipboard image is empty",
+		},
+		{
+			name:      "empty JID",
+			chatID:    "",
+			data:      []byte{0x89, 0x50, 0x4e, 0x47},
+			mimeType:  "image/png",
+			wantError: "invalid JID",
+		},
+		{
+			name:      "malformed JID device",
+			chatID:    "123:notanumber@s.whatsapp.net",
+			data:      []byte{0x89, 0x50, 0x4e, 0x47},
+			mimeType:  "image/png",
+			wantError: "invalid JID",
+		},
+		{
+			name:      "disconnected client",
+			chatID:    "628123@s.whatsapp.net",
+			data:      []byte{0x89, 0x50, 0x4e, 0x47},
+			mimeType:  "image/png",
+			wantError: "not connected",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sm, mock := newTestSessionManager(t)
+			sm.SendImageData(tc.chatID, tc.data, tc.mimeType, "caption")
+			if len(mock.Errors) == 0 {
+				t.Fatalf("expected error containing %q, got none", tc.wantError)
+			}
+			if !strings.Contains(mock.Errors[0].Error(), tc.wantError) {
+				t.Errorf("error = %q, want substring %q", mock.Errors[0].Error(), tc.wantError)
+			}
+		})
+	}
 }

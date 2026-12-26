@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/PalWorks/whatscli/config"
 	"github.com/PalWorks/whatscli/messages"
@@ -17,8 +18,23 @@ type UiHandler struct{}
 func (u UiHandler) NewMessage(msg messages.Message) {
 	// QueueUpdateDraw must be called from a goroutine to avoid blocking the caller.
 	go ctx.App.QueueUpdateDraw(func() {
+		if strings.TrimSpace(msg.Text) == "" {
+			return
+		}
+		prev := lastNonEmptyMessage(ctx.CurRegions)
 		ctx.CurRegions = append(ctx.CurRegions, msg)
-		PrintText(getTextMessageString(&msg))
+		if !showingChat {
+			renderScreen(ctx.CurRegions)
+			ctx.TextView.ScrollToEnd()
+			return
+		}
+		w := chatViewWidth()
+		grouped := sameMessageGroup(prev, &msg)
+		prefix := ""
+		if prev != nil && !grouped {
+			prefix = "\n"
+		}
+		PrintText(prefix + formatMessage(&msg, w, !grouped))
 	})
 }
 
@@ -42,17 +58,24 @@ func (u UiHandler) NewScreenWithStatus(msgs []messages.Message, status string, e
 	})
 }
 
-// renderedChat is the chat the message pane last showed (UI goroutine only).
-var renderedChat string
+// Message pane state (UI goroutine only).
+var (
+	renderedChat      string
+	renderedChatWidth int
+	showingChat       bool
+)
 
 // renderScreen replaces the message pane with msgs. UI goroutine only. A
 // newly opened chat starts at its latest message; a redraw of the same chat
 // keeps the user's scroll position.
 func renderScreen(msgs []messages.Message) {
 	ctx.TextView.Clear()
-	screen := getMessagesString(msgs)
+	w := chatViewWidth()
+	renderedChatWidth = w
+	screen := getMessagesString(msgs, w)
 	ctx.TextView.SetText(screen)
 	ctx.CurRegions = msgs
+	showingChat = screen != ""
 	if ctx.CurrentReceiver.Id != renderedChat {
 		renderedChat = ctx.CurrentReceiver.Id
 		ctx.TextView.ScrollToEnd()
@@ -63,6 +86,54 @@ func renderScreen(msgs []messages.Message) {
 		} else {
 			PrintText("[::d] ~~~ no messages, press " + config.Config.Keymap.CommandBacklog + " to load backlog if available ~~~[::-]")
 		}
+	}
+}
+
+// afterDraw runs after every frame: it draws the scroll bars and, when the
+// message pane width changes (for example on terminal resize), schedules a
+// reflow so left/right alignment matches the new width.
+func afterDraw(screen tcell.Screen) {
+	drawScrollBars(screen)
+	maybeReflowMessages()
+}
+
+// maybeReflowMessages schedules a single reflow when the message pane width
+// changes while a chat is on screen. UI goroutine only.
+func maybeReflowMessages() {
+	if !showingChat || ctx.CurrentReceiver.Id == "" || len(ctx.CurRegions) == 0 {
+		return
+	}
+	w := chatViewWidth()
+	if w <= 0 || w == renderedChatWidth {
+		return
+	}
+	renderedChatWidth = w
+	go ctx.App.QueueUpdateDraw(func() {
+		reflowCurrentChat()
+	})
+}
+
+// reflowCurrentChat re-renders the open chat for the current pane width,
+// keeping the user's scroll position and any highlighted message.
+func reflowCurrentChat() {
+	if !showingChat || ctx.CurrentReceiver.Id == "" || len(ctx.CurRegions) == 0 {
+		return
+	}
+	_, _, _, h := ctx.TextView.GetInnerRect()
+	off, _ := ctx.TextView.GetScrollOffset()
+	total := ctx.TextView.GetWrappedLineCount()
+	atBottom := total <= h || off >= total-h-1
+	hls := ctx.TextView.GetHighlights()
+
+	renderScreen(ctx.CurRegions)
+
+	if len(hls) > 0 {
+		ctx.TextView.Highlight(hls...)
+		ctx.TextView.ScrollToHighlight()
+	} else if atBottom {
+		ctx.TextView.ScrollToEnd()
+	} else {
+		ctx.TextView.ScrollTo(off, 0)
 	}
 }
 
@@ -110,6 +181,7 @@ func (u UiHandler) PrintText(msg string) {
 
 func (u UiHandler) PrintQR(qr string) {
 	go ctx.App.QueueUpdateDraw(func() {
+		showingChat = false
 		fmt.Fprint(tview.ANSIWriter(ctx.TextView), qr+"\n")
 	})
 }
@@ -147,7 +219,7 @@ func (u UiHandler) SetStatus(status messages.SessionStatus) {
 
 func (u UiHandler) ShowColorList() {
 	out := ""
-	for idx, _ := range tcell.ColorNames {
+	for idx := range tcell.ColorNames {
 		out = out + "[" + idx + "]" + idx + "[-]\n"
 	}
 	PrintText(out)
@@ -155,6 +227,7 @@ func (u UiHandler) ShowColorList() {
 
 func (u UiHandler) Clear() {
 	go ctx.App.QueueUpdateDraw(func() {
+		showingChat = false
 		ctx.TextView.Clear()
 		PrintHelp()
 	})
@@ -164,6 +237,7 @@ func (u UiHandler) Clear() {
 // prints the help and txt in one queued draw, so the order is fixed.
 func (u UiHandler) ReplaceText(txt string) {
 	go ctx.App.QueueUpdateDraw(func() {
+		showingChat = false
 		ctx.TextView.Clear()
 		PrintHelp()
 		PrintText(txt)
@@ -195,6 +269,7 @@ func (u UiHandler) UpdateQR(qr string, attempt int, timeout int) {
 	qtTrans := tview.TranslateANSI(qr)
 
 	go ctx.App.QueueUpdateDraw(func() {
+		showingChat = false
 		// 1. Clear Screen
 		ctx.TextView.Clear()
 

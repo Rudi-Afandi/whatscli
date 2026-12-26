@@ -17,40 +17,219 @@ import (
 	"github.com/rivo/tview"
 )
 
+// messageTimeFormat is the compact timestamp shown on each message header.
+const messageTimeFormat = "02/01 15:04"
+
+// chatViewWidth returns the inner width of the message pane, or 0 when the UI
+// has not been initialized or laid out yet.
+func chatViewWidth() int {
+	if ctx == nil || ctx.TextView == nil {
+		return 0
+	}
+	_, _, w, _ := ctx.TextView.GetInnerRect()
+	return w
+}
+
+// messageLayoutWidths computes the usable right-edge width and maximum message
+// width for a message pane of paneWidth columns. Leaving one column on the
+// right keeps right-aligned text clear of the border and scroll bar, and
+// capping messages at 70% of the pane creates clear left/right separation.
+func messageLayoutWidths(paneWidth int) (usable, maxMsg int) {
+	if paneWidth <= 0 {
+		return 0, 0
+	}
+	usable = paneWidth - 1
+	if usable < 20 {
+		usable = paneWidth
+		return usable, usable
+	}
+	maxMsg = usable * 70 / 100
+	if maxMsg < 24 {
+		maxMsg = 24
+	}
+	if maxMsg > usable {
+		maxMsg = usable
+	}
+	return usable, maxMsg
+}
+
+// wrapMessageBody escapes tview tags in rawText and wraps each paragraph to
+// maxWidth screen columns. Tabs are expanded to four spaces so visual widths
+// stay consistent regardless of horizontal padding.
+func wrapMessageBody(rawText string, maxWidth int) []string {
+	normalized := strings.ReplaceAll(rawText, "\r\n", "\n")
+	normalized = strings.ReplaceAll(normalized, "\t", "    ")
+	paras := strings.Split(normalized, "\n")
+	if maxWidth <= 0 {
+		lines := make([]string, len(paras))
+		for i, p := range paras {
+			lines[i] = tview.Escape(p)
+		}
+		return lines
+	}
+	var lines []string
+	for _, p := range paras {
+		if p == "" {
+			lines = append(lines, "")
+			continue
+		}
+		escaped := tview.Escape(p)
+		wrapped := tview.WordWrap(escaped, maxWidth)
+		if len(wrapped) == 0 {
+			lines = append(lines, "")
+			continue
+		}
+		for _, w := range wrapped {
+			lines = append(lines, strings.TrimRight(w, " "))
+		}
+	}
+	return lines
+}
+
+// sameMessageGroup reports whether cur should be grouped under prev's header:
+// same sender (both FromMe, or same contact) within the same local calendar
+// minute.
+func sameMessageGroup(prev, cur *messages.Message) bool {
+	if prev == nil || cur == nil {
+		return false
+	}
+	if prev.FromMe != cur.FromMe {
+		return false
+	}
+	if !prev.FromMe {
+		if prev.ContactId != "" && cur.ContactId != "" {
+			if prev.ContactId != cur.ContactId {
+				return false
+			}
+		}
+		if prev.ContactShort != cur.ContactShort {
+			return false
+		}
+	}
+	pt := time.Unix(int64(prev.Timestamp), 0)
+	ct := time.Unix(int64(cur.Timestamp), 0)
+	return pt.Year() == ct.Year() &&
+		pt.Month() == ct.Month() &&
+		pt.Day() == ct.Day() &&
+		pt.Hour() == ct.Hour() &&
+		pt.Minute() == ct.Minute()
+}
+
+// lastNonEmptyMessage returns a pointer to the last message in msgs with
+// non-whitespace text, or nil if none exists.
+func lastNonEmptyMessage(msgs []messages.Message) *messages.Message {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if strings.TrimSpace(msgs[i].Text) != "" {
+			return &msgs[i]
+		}
+	}
+	return nil
+}
+
 // get a string representation of all messages for chat
-func getMessagesString(msgs []messages.Message) string {
-	out := ""
-	for _, msg := range msgs {
+func getMessagesString(msgs []messages.Message, paneWidth int) string {
+	var out strings.Builder
+	var prev *messages.Message
+	for i := range msgs {
+		msg := &msgs[i]
 		if strings.TrimSpace(msg.Text) == "" {
 			continue // skip empty/protocol messages
 		}
-		out += getTextMessageString(&msg)
-		out += "\n"
+		grouped := sameMessageGroup(prev, msg)
+		if prev != nil && !grouped {
+			out.WriteByte('\n')
+		}
+		out.WriteString(formatMessage(msg, paneWidth, !grouped))
+		out.WriteByte('\n')
+		prev = msg
 	}
-	return out
+	return out.String()
 }
 
-// create a formatted string with regions based on message ID from a text message
-func getTextMessageString(msg *messages.Message) string {
+// getTextMessageString formats a single standalone message with its header.
+func getTextMessageString(msg *messages.Message, paneWidth int) string {
+	return formatMessage(msg, paneWidth, true)
+}
+
+// formatMessage creates a formatted string with tview region tags for msg.Id.
+// Contact messages align on the left and own messages (FromMe) align on the
+// right within paneWidth columns. When showHeader is false, the timestamp and
+// sender line is omitted so consecutive messages from the same sender in the
+// same minute appear stacked under one header.
+func formatMessage(msg *messages.Message, paneWidth int, showHeader bool) string {
 	colorMe := config.Config.Colors.ChatMe
 	colorContact := config.Config.Colors.ChatContact
-	out := ""
-	text := tview.Escape(msg.Text)
-	if msg.Forwarded {
-		text = "[" + config.Config.Colors.ForwardedText + "]" + text + "[-]"
+	colorFwd := config.Config.Colors.ForwardedText
+
+	ts := time.Unix(int64(msg.Timestamp), 0).Format(messageTimeFormat)
+	usable, maxMsg := messageLayoutWidths(paneWidth)
+	lines := wrapMessageBody(msg.Text, maxMsg)
+
+	formatBodyLine := func(line string) string {
+		if msg.Forwarded && line != "" {
+			return "[" + colorFwd + "]" + line + "[-]"
+		}
+		return line
 	}
-	tim := time.Unix(int64(msg.Timestamp), 0)
-	time := tim.Format("02-01-06 15:04:05")
-	out += "[\""
-	out += msg.Id
-	out += "\"]"
-	if msg.FromMe { //msg from me
-		out += "[-::d](" + time + ") [" + colorMe + "::b]Me: [-::-]" + text
-	} else { // message from others
-		out += "[-::d](" + time + ") [" + colorContact + "::b]" + tview.Escape(msg.ContactShort) + ": [-::-]" + text
+
+	if !msg.FromMe || usable <= 0 {
+		senderColor := colorContact
+		sender := tview.Escape(msg.ContactShort)
+		if msg.FromMe {
+			senderColor = colorMe
+			sender = "Me"
+		}
+		var out strings.Builder
+		out.WriteString(`["` + msg.Id + `"]`)
+		if showHeader {
+			out.WriteString("[-::d]" + ts + " [" + senderColor + "::b]" + sender + ":[-::-]")
+		}
+		for i, line := range lines {
+			if showHeader || i > 0 {
+				out.WriteByte('\n')
+			}
+			out.WriteString(formatBodyLine(line))
+		}
+		out.WriteString(`[""]`)
+		return out.String()
 	}
-	out += "[\"\"]"
-	return out
+
+	// Outgoing message: header flush right, body left-aligned inside a
+	// right-positioned block. Leading spaces stay outside the region tag so
+	// message highlighting marks only the message itself.
+	blockW := 0
+	for _, line := range lines {
+		if w := tview.TaggedStringWidth(line); w > blockW {
+			blockW = w
+		}
+	}
+	bodyPad := usable - blockW
+	if bodyPad < 0 {
+		bodyPad = 0
+	}
+	padStr := strings.Repeat(" ", bodyPad)
+
+	var out strings.Builder
+	if showHeader {
+		header := "[-::d]" + ts + " [" + colorMe + "::b]Me:[-::-]"
+		headerPad := usable - tview.TaggedStringWidth(header)
+		if headerPad < 0 {
+			headerPad = 0
+		}
+		out.WriteString(strings.Repeat(" ", headerPad))
+		out.WriteString(`["` + msg.Id + `"]` + header + `[""]`)
+	}
+	for i, line := range lines {
+		if showHeader || i > 0 {
+			out.WriteByte('\n')
+		}
+		if line == "" {
+			continue
+		}
+		out.WriteString(padStr)
+		out.WriteString(`["` + msg.Id + `"]` + formatBodyLine(line) + `[""]`)
+	}
+	return out.String()
 }
 
 // formatRelativeTime formats a Unix timestamp into a WhatsApp Web–style

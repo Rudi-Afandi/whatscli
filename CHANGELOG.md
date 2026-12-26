@@ -2,9 +2,15 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are git tags (`vX.Y.Z`).
 
-_Last updated: 2026-10-31T18:03:42+00:00 (released v1.6.6)_
+_Last updated: 2026-12-26T12:03:36+00:00 (clipboard image paste)_
 
 ## [Unreleased]
+
+### Added
+- Clipboard image paste: pressing `Ctrl+v` when the OS clipboard contains an image (screenshot, browser "Copy Image", or a copied image file from Finder/file managers) stages it on the input bar so you can add an optional caption and press `Enter` to send (`Esc` cancels). When the clipboard holds text, `Ctrl+v` pastes text as before.
+
+### Changed
+- Chat messages now use a left/right conversation layout (contacts on the left, your own messages on the right, each capped at 70% of the pane width and automatically reflowed on terminal resize) with a shorter `DD/MM HH:MM` timestamp on a dedicated header line (`26/12 10:00 Farhan:`) above the message body. Consecutive messages from the same sender within the same minute are grouped under one header while keeping each message individually selectable.
 
 ## [1.6.6] - 2026-10-31
 

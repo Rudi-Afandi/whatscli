@@ -23,11 +23,14 @@ type AppContext struct {
 	StatusTable *tview.Table
 
 	// UI State
-	CurrentReceiver messages.Chat
-	CurRegions      []messages.Message
-	MouseState      bool
-	AllChats        []*messages.Conversation
-	RenderingList   bool // true while RenderChatTable is restoring selection
+	CurrentReceiver  messages.Chat
+	CurRegions       []messages.Message
+	MouseState       bool
+	AllChats         []*messages.Conversation
+	RenderingList    bool   // true while RenderChatTable is restoring selection
+	PendingImage     []byte // staged clipboard image awaiting Enter to send (UI goroutine only)
+	PendingImageMIME string
+	PendingImageName string
 
 	// Backend
 	SessionManager *messages.SessionManager
